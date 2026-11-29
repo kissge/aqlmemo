@@ -490,8 +490,28 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   };
 
   // ---------- export ----------
+  // セルは値そのもの、または { v, span, bg }（span=横結合数, bg=背景色）
   const clean = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
+  const cellV = (c) => (c && typeof c === 'object' ? c.v : c);
+  const COLOR_UP = '#e8453c', COLOR_DOWN = '#3a6fb0';
   function buildTSV(fmt) {
+    return buildRows(fmt).map((r) => r.flatMap((c) => {
+      const out = [clean(cellV(c))];
+      for (let k = 1; k < ((c && c.span) || 1); k++) out.push('');
+      return out;
+    }).join('\t')).join('\n');
+  }
+  function buildHTML(fmt) {
+    const td = (c) => {
+      const o = c && typeof c === 'object' ? c : { v: c };
+      const style = o.bg ? ` style="background-color:${o.bg};color:#ffffff;font-weight:bold"` : '';
+      return `<td${o.span > 1 ? ` colspan="${o.span}"` : ''}${style}>${esc(clean(o.v))}</td>`;
+    };
+    return '<meta charset="utf-8"><table><tbody>' +
+      buildRows(fmt).map((r) => `<tr>${r.map(td).join('')}</tr>`).join('') +
+      '</tbody></table>';
+  }
+  function buildRows(fmt) {
     const scores = compute();
     const last = lastRecorded();
     const rows = [];
@@ -505,14 +525,17 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     for (let i = 0; i <= last; i++) {
       const q = state.questions[i], sc = scores[i];
       const info = [i + 1, q.answer, resultText(q, 0), resultText(q, 1), noteText(q)];
+      const r = q.result;
+      const slotCells = (t) => sc.slots[t].map((v, s) =>
+        r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, bg: r.kind === 'correct' ? COLOR_UP : COLOR_DOWN } : v);
       if (fmt === 'one') {
-        rows.push([...info, ...sc.slots[0], sc.totals[0], ...sc.slots[1], sc.totals[1]]);
+        rows.push([...info, ...slotCells(0), sc.totals[0], ...slotCells(1), sc.totals[1]]);
       } else {
-        rows.push(['', '', '', '', '', ...sc.slots[0], ...sc.slots[1]]);
-        rows.push([...info, sc.totals[0], '', '', '', '', sc.totals[1], '', '', '', '']);
+        rows.push(['', '', '', '', '', ...slotCells(0), ...slotCells(1)]);
+        rows.push([...info, { v: sc.totals[0], span: 5 }, { v: sc.totals[1], span: 5 }]);
       }
     }
-    return rows.map((r) => r.map(clean).join('\t')).join('\n');
+    return rows;
   }
   let fmt = 'two';
   function renderExport() {
@@ -520,19 +543,34 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     $('fmtHint').textContent = fmt === 'two'
       ? '今のスプレッドシートの A2 セルを選択して貼り付けてください。1問につき上段＝各枠の点数、下段＝No./解答/結果/備考/チーム点数（F列・K列）です。'
       : '新しいシートの A1 セルに貼り付けてください。1問1行で、見出し行付きです。';
+    $('fmtHint').textContent += '（シートの書式を崩したくない場合は ⌘+Shift+V / Ctrl+Shift+V で値のみ貼り付け）';
     $('exportText').value = buildTSV(fmt);
   }
   $('fmtSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-fmt]'); if (b) { fmt = b.dataset.fmt; renderExport(); } });
   $('btnExport').onclick = () => { renderExport(); $('exportDlg').showModal(); };
   $('doCopy').onclick = async () => {
-    const text = $('exportText').value;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = $('exportText'); ta.focus(); ta.select();
-      if (!document.execCommand('copy')) { toast('コピーできませんでした。テキストを手動で選択してコピーしてください'); return; }
+    // Google Sheets はプレーンテキストだと1セルに貼られることがあるため、HTMLの表も一緒に載せる
+    const text = buildTSV(fmt), html = buildHTML(fmt);
+    let ok = false;
+    const onCopy = (e) => {
+      e.clipboardData.setData('text/plain', text);
+      e.clipboardData.setData('text/html', html);
+      e.preventDefault();
+      ok = true;
+    };
+    document.addEventListener('copy', onCopy);
+    try { document.execCommand('copy'); } catch { /* fall through */ }
+    document.removeEventListener('copy', onCopy);
+    if (!ok) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+        })]);
+        ok = true;
+      } catch { /* ignore */ }
     }
-    toast('コピーしました');
+    toast(ok ? 'コピーしました' : 'コピーできませんでした。テキストを手動で選択してコピーしてください');
   };
 
   // ---------- misc ----------
