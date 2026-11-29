@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AQLメモ</title>
+<style>
+:root {
+  --bg: #f6f6f4; --card: #fff; --fg: #1d1d1f; --muted: #6b6b70; --line: #dcdcd8;
+  --accent: #2f5bd3; --ok: #d93a2b; --ng: #3a6fb0; --through: #8a8a8f;
+  --t0: #e3efdd; --t0s: #4f7d3c; --t1: #e6e0f2; --t1s: #6a55a0;
+  --sel: #fff4c2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618; --card: #222225; --fg: #eaeaea; --muted: #9a9aa0; --line: #3a3a3e;
+    --accent: #7c9bff; --ok: #ff6b5b; --ng: #6fa4e8; --through: #9a9aa0;
+    --t0: #26331f; --t0s: #9bc985; --t1: #2c2639; --t1s: #b5a2e6;
+    --sel: #4a3f12;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 15px; }
+button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; touch-action: manipulation; }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
+input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; }
+.bar .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bar .actions button { padding: 6px 9px; font-size: 13px; }
+
+main > * { min-width: 0; }
+main { max-width: 980px; margin: 0 auto; padding: 12px 16px 48px; display: grid; gap: 12px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+
+/* scoreboard */
+.score { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sb { border-radius: 10px; padding: 8px; }
+.sb.t0 { background: var(--t0); } .sb.t1 { background: var(--t1); }
+.sb .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.sb .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb .total { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sb .cells { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; }
+.sb .cell { background: var(--card); border-radius: 6px; text-align: center; padding: 4px 0;
+  font-weight: 600; font-variant-numeric: tabular-nums; }
+.sb .cell small { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
+.cell.up { background: var(--ok); color: #fff; } .cell.up small { color: #fff; }
+.cell.down { background: var(--ng); color: #fff; } .cell.down small { color: #fff; }
+
+/* question panel */
+.qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.qhead .qno { flex: 1; text-align: center; font-size: 20px; font-weight: 700; }
+.qhead button { min-width: 44px; }
+.field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.field > span { flex: 0 0 auto; width: 3em; color: var(--muted); font-size: 13px; }
+.row { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; margin-top: 10px; }
+.row .sub { display: flex; gap: 6px; flex-wrap: wrap; }
+.row .sub button { font-size: 13px; color: var(--muted); }
+
+.through { margin: 6px 0 10px; }
+.through button { width: 100%; padding: 10px; font-weight: 600; color: var(--through); }
+.through button.sel { background: var(--through); color: #fff; border-color: var(--through); }
+.team { border-radius: 10px; padding: 8px; margin-top: 8px; }
+.team.t0 { background: var(--t0); } .team.t1 { background: var(--t1); }
+.team h3 { margin: 0 0 6px; font-size: 13px; }
+.team.t0 h3 { color: var(--t0s); } .team.t1 h3 { color: var(--t1s); }
+.slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.slot { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.slot-h { text-align: center; font-size: 11px; color: var(--muted); }
+.person { background: var(--card); border-radius: 8px; padding: 4px; min-width: 0; }
+.person .pname { display: block; text-align: center; font-size: 12px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 3px; }
+.person .pname.anon { color: var(--muted); font-weight: 400; }
+.person .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.person .btns button { padding: 7px 0; font-weight: 700; border-radius: 6px; }
+.person button.ok { color: var(--ok); } .person button.ng { color: var(--ng); }
+.person button.ok.sel { background: var(--ok); color: #fff; border-color: var(--ok); }
+.person button.ng.sel { background: var(--ng); color: #fff; border-color: var(--ng); }
+
+/* history */
+.history h2 { font-size: 14px; margin: 0 0 8px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; white-space: nowrap; text-align: center; }
+th { font-size: 11px; color: var(--muted); font-weight: 600; }
+td.ans { text-align: left; white-space: normal; min-width: 8em; }
+td.res-ok { color: var(--ok); font-weight: 600; } td.res-ng { color: var(--ng); font-weight: 600; }
+td.tot { font-weight: 700; }
+td.t0c { background: var(--t0); } td.t1c { background: var(--t1); }
+td.up { background: var(--ok); color: #fff; font-weight: 700; }
+td.down { background: var(--ng); color: #fff; font-weight: 700; }
+tr.cur td:not(.up):not(.down) { background: var(--sel); }
+tbody tr { cursor: pointer; }
+.empty { color: var(--muted); font-size: 13px; }
+
+/* dialogs */
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg);
+  padding: 0; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+.dlg { padding: 16px; display: grid; gap: 12px; }
+.dlg h2 { margin: 0; font-size: 17px; }
+.dlg h3 { margin: 0 0 6px; font-size: 14px; }
+.dlg .grid { display: grid; grid-template-columns: 3em 1fr 1fr; gap: 6px; align-items: center; }
+.dlg .grid span { font-size: 13px; color: var(--muted); }
+.dlg .tsec { border-radius: 10px; padding: 10px; }
+.dlg .tsec.t0 { background: var(--t0); } .dlg .tsec.t1 { background: var(--t1); }
+.dlg .hint { font-size: 12px; color: var(--muted); margin: 0; }
+.dlg .foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dlg textarea { width: 100%; height: 200px; font: 12px ui-monospace, Menlo, monospace; color: inherit;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
+.final { text-align: center; display: grid; gap: 10px; }
+.final h2 { margin: 0; font-size: 18px; }
+.final .vs { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-size: 15px; font-weight: 600; }
+.final .vs b { font-size: 32px; font-variant-numeric: tabular-nums; }
+.final .win { color: var(--ok); font-weight: 700; }
+.final .row { justify-content: center; }
+[hidden] { display: none !important; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+.toast.show { opacity: 1; }
+
+@media (max-width: 520px) {
+  .score { grid-template-columns: 1fr; }
+  .bar h1 { font-size: 15px; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>AQLメモ</h1>
+  <div class="actions">
+    <button id="btnSetup">チーム設定</button>
+    <button id="btnExport">コピー</button>
+    <button id="btnNew">新しい試合</button>
+  </div>
+</header>
+
+<main>
+  <section id="score" class="score" aria-label="点数"></section>
+
+  <section id="final" class="final" hidden></section>
+
+  <section class="panel" id="panel">
+    <div class="qhead">
+      <button id="prev" aria-label="前の問題">◀</button>
+      <div class="qno">第 <span id="qno"></span> 問</div>
+      <button id="next" aria-label="次の問題">▶</button>
+    </div>
+    <label class="field"><span>正解</span><input id="answer" autocomplete="off" enterkeyhint="next" placeholder="正解の答え（Enterで次へ）"></label>
+    <div id="picker"></div>
+    <label class="field"><span>備考</span><input id="note" autocomplete="off" placeholder="任意"></label>
+    <div class="row">
+      <div class="sub">
+        <button id="clearResult">結果を消す</button>
+        <button id="insertQ">ここに1問挿入</button>
+        <button id="deleteQ">この問題を削除</button>
+      </div>
+      <div class="sub">
+        <button id="finish">試合終了</button>
+        <button id="advance" class="primary">次の問題へ →</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="history">
+    <h2>記録</h2>
+    <div class="tablewrap"><table id="hist"></table></div>
+  </section>
+</main>
+
+<dialog id="setupDlg">
+  <form method="dialog" class="dlg">
+    <h2>チーム設定</h2>
+    <div id="setupBody"></div>
+    <p class="hint">自チームは次の試合でもこの内容が自動入力されます。相手チームは分かる名前だけ入力してください（空欄の枠は「n枠」として記録できます）。</p>
+    <div class="foot">
+      <button type="button" id="clearOpp">相手チームを空にする</button>
+      <button class="primary" value="close">閉じる</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="exportDlg">
+  <form method="dialog" class="dlg">
+    <h2>Google Sheets 用にコピー</h2>
+    <div class="seg" id="fmtSeg">
+      <button type="button" data-fmt="two">シート形式（1問2行）</button>
+      <button type="button" data-fmt="one">1問1行（見出し付き）</button>
+    </div>
+    <p class="hint" id="fmtHint"></p>
+    <textarea id="exportText" readonly></textarea>
+    <div class="foot">
+      <button value="close">閉じる</button>
+      <button type="button" class="primary" id="doCopy">クリップボードにコピー</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const KEY = 'aqlmemo.v1.state';
+  const LAST_MY = 'aqlmemo.v1.lastMyTeam';
+  const NQ = 42, NS = 5;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function readJSON(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
+  function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('保存に失敗しました: ' + e.message); } }
+
+  const emptyTeam = (name) => ({ name, slots: Array.from({ length: NS }, () => ['', '']) });
+  const emptyQ = () => ({ answer: '', result: null, note: '' });
+
+  function validTeam(t) {
+    return t && typeof t.name === 'string' && Array.isArray(t.slots) && t.slots.length === NS &&
+      t.slots.every((s) => Array.isArray(s) && s.length === 2 && s.every((x) => typeof x === 'string'));
+  }
+
+  function newState() {
+    const last = readJSON(LAST_MY);
+    return {
+      teams: [validTeam(last) ? last : emptyTeam('自チーム'), emptyTeam('相手チーム')],
+      questions: Array.from({ length: NQ }, emptyQ),
+      current: 0,
+    };
+  }
+
+  function loadState() {
+    const s = readJSON(KEY);
+    if (!s || !Array.isArray(s.teams) || s.teams.length !== 2 || !s.teams.every(validTeam) || !Array.isArray(s.questions)) return null;
+    while (s.questions.length < NQ) s.questions.push(emptyQ());
+    s.questions.length = NQ;
+    s.current = Math.min(Math.max(0, s.current | 0), NQ - 1);
+    return s;
+  }
+
+  let state = loadState() || newState();
+  const save = () => writeJSON(KEY, state);
+
+  // ---------- scoring ----------
+  const prod = (a) => a.reduce((x, y) => x * y, 1);
+  function compute() {
+    const s = [Array(NS).fill(1), Array(NS).fill(1)];
+    return state.questions.map((q) => {
+      const r = q.result;
+      if (r && r.kind !== 'through') s[r.team][r.slot] = r.kind === 'correct' ? s[r.team][r.slot] + 1 : 1;
+      return { slots: [s[0].slice(), s[1].slice()], totals: [prod(s[0]), prod(s[1])] };
+    });
+  }
+  const isRecorded = (q) => !!(q.result || q.answer.trim() || q.note.trim());
+  function lastRecorded() {
+    for (let i = NQ - 1; i >= 0; i--) if (isRecorded(state.questions[i])) return i;
+    return -1;
+  }
+
+  function personLabel(team, slot, member) {
+    const name = member == null ? '' : (state.teams[team].slots[slot][member] || '').trim();
+    return name || `${slot + 1}枠`;
+  }
+  function resultText(q, team) {
+    const r = q.result;
+    if (!r || r.kind === 'through' || r.team !== team) return '';
+    return (r.kind === 'wrong' ? '×' : '') + personLabel(team, r.slot, r.member);
+  }
+  function noteText(q) {
+    const parts = [];
+    if (q.result && q.result.kind === 'through') parts.push('スルー');
+    if (q.note.trim()) parts.push(q.note.trim());
+    return parts.join(' ');
+  }
+
+  // ---------- rendering ----------
+  function renderScore(scores) {
+    const i = state.current;
+    const sc = scores[i];
+    const r = state.questions[i].result;
+    $('score').innerHTML = [0, 1].map((t) => `
+      <div class="sb t${t}">
+        <div class="top"><span class="name">${esc(state.teams[t].name || (t ? '相手チーム' : '自チーム'))}</span>
+          <span class="total">${sc.totals[t]}</span></div>
+        <div class="cells">${sc.slots[t].map((v, s) => {
+          const cls = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : '';
+          return `<div class="cell ${cls}"><small>${s + 1}枠</small>${v}</div>`;
+        }).join('')}</div>
+      </div>`).join('');
+  }
+
+  function renderPicker() {
+    const q = state.questions[state.current];
+    const r = q.result;
+    let html = `<div class="through"><button type="button" data-kind="through" class="${r && r.kind === 'through' ? 'sel' : ''}">スルー</button></div>`;
+    for (const t of [0, 1]) {
+      html += `<div class="team t${t}"><h3>${esc(state.teams[t].name || (t ? '相手チーム' : '自チーム'))}</h3><div class="slots">`;
+      for (let s = 0; s < NS; s++) {
+        const names = state.teams[t].slots[s];
+        const entries = [];
+        names.forEach((n, m) => { if (n.trim()) entries.push({ m, label: n.trim(), anon: false }); });
+        // 空欄がある枠には「誰か分からない」用のボタンを出す
+        if (entries.length < 2) entries.push({ m: null, label: entries.length ? '他' : '?', anon: true });
+        html += `<div class="slot"><div class="slot-h">${s + 1}枠</div>`;
+        for (const e of entries) {
+          const match = r && r.kind !== 'through' && r.team === t && r.slot === s && (r.member ?? null) === e.m;
+          const d = `data-team="${t}" data-slot="${s}" data-member="${e.m == null ? '' : e.m}"`;
+          html += `<div class="person"><span class="pname ${e.anon ? 'anon' : ''}">${esc(e.label)}</span><div class="btns">
+            <button type="button" class="ok ${match && r.kind === 'correct' ? 'sel' : ''}" data-kind="correct" ${d} aria-label="${esc(e.label)} 正解">○</button>
+            <button type="button" class="ng ${match && r.kind === 'wrong' ? 'sel' : ''}" data-kind="wrong" ${d} aria-label="${esc(e.label)} 誤答">×</button>
+          </div></div>`;
+        }
+        html += `</div>`;
+      }
+      html += `</div></div>`;
+    }
+    $('picker').innerHTML = html;
+  }
+
+  function renderHistory(scores) {
+    const last = state.finished ? lastRecorded() : Math.max(lastRecorded(), state.current);
+    const tn = state.teams.map((t, i) => esc(t.name || (i ? '相手' : '自')));
+    let html = `<thead><tr><th>No.</th><th>正解</th><th>${tn[0]}</th><th>${tn[1]}</th><th>備考</th>
+      <th colspan="6" class="t0c">${tn[0]}</th><th colspan="6" class="t1c">${tn[1]}</th></tr></thead><tbody>`;
+    for (let i = 0; i <= last; i++) {
+      const q = state.questions[i], sc = scores[i], r = q.result;
+      const resCls = (t) => r && r.kind !== 'through' && r.team === t ? (r.kind === 'correct' ? 'res-ok' : 'res-ng') : '';
+      html += `<tr data-i="${i}" class="${i === state.current ? 'cur' : ''}">
+        <td>${i + 1}</td><td class="ans">${esc(q.answer)}</td>
+        <td class="${resCls(0)}">${esc(resultText(q, 0))}</td><td class="${resCls(1)}">${esc(resultText(q, 1))}</td>
+        <td>${esc(noteText(q))}</td>`;
+      for (const t of [0, 1]) {
+        sc.slots[t].forEach((v, s) => {
+          const c = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : `t${t}c`;
+          html += `<td class="${c}">${v}</td>`;
+        });
+        html += `<td class="tot t${t}c">${sc.totals[t]}</td>`;
+      }
+      html += `</tr>`;
+    }
+    html += `</tbody>`;
+    $('hist').innerHTML = html;
+  }
+
+  function renderInputs() {
+    const q = state.questions[state.current];
+    $('qno').textContent = state.current + 1;
+    $('answer').value = q.answer;
+    $('note').value = q.note;
+    $('prev').disabled = state.current === 0;
+    $('next').disabled = state.current === NQ - 1;
+    $('advance').disabled = state.current === NQ - 1;
+  }
+
+  function render(withInputs = true) {
+    const scores = compute();
+    renderScore(scores);
+    renderPicker();
+    renderHistory(scores);
+    renderFinal(scores);
+    if (withInputs) renderInputs();
+  }
+
+  function renderFinal(scores) {
+    const fin = !!state.finished;
+    $('panel').hidden = fin;
+    $('final').hidden = !fin;
+    if (!fin) return;
+    const last = lastRecorded();
+    const tot = last >= 0 ? scores[last].totals : [1, 1];
+    const names = state.teams.map((t, i) => esc(t.name || (i ? '相手チーム' : '自チーム')));
+    const res = tot[0] === tot[1] ? '同点' : `${tot[0] > tot[1] ? names[0] : names[1]} の勝ち`;
+    $('final').innerHTML = `
+      <h2>試合終了（全${last + 1}問）</h2>
+      <div class="vs"><span>${names[0]} <b>${tot[0]}</b></span><span>–</span><span><b>${tot[1]}</b> ${names[1]}</span></div>
+      <div class="win">${res}</div>
+      <div class="row">
+        <button type="button" id="finalEdit">記録を修正する</button>
+        <button type="button" class="primary" id="finalCopy">Sheets用にコピー</button>
+      </div>`;
+    $('finalEdit').onclick = () => { state.finished = false; save(); render(); };
+    $('finalCopy').onclick = () => $('btnExport').click();
+  }
+
+  // ---------- question panel events ----------
+  function go(i) {
+    state.current = Math.min(Math.max(0, i), NQ - 1);
+    save(); render();
+  }
+
+  $('picker').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-kind]');
+    if (!b) return;
+    const q = state.questions[state.current];
+    const kind = b.dataset.kind;
+    let next;
+    if (kind === 'through') next = { kind };
+    else next = { kind, team: +b.dataset.team, slot: +b.dataset.slot, member: b.dataset.member === '' ? null : +b.dataset.member };
+    // 同じボタンをもう一度押したら取り消し
+    q.result = JSON.stringify(q.result) === JSON.stringify(next) ? null : next;
+    save(); render(false);
+  });
+
+  $('answer').addEventListener('input', (e) => { state.questions[state.current].answer = e.target.value; save(); renderHistory(compute()); });
+  $('note').addEventListener('input', (e) => { state.questions[state.current].note = e.target.value; save(); renderHistory(compute()); });
+  $('answer').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (state.current < NQ - 1) { go(state.current + 1); $('answer').focus(); } }
+  });
+  $('prev').onclick = () => go(state.current - 1);
+  $('next').onclick = () => go(state.current + 1);
+  $('advance').onclick = () => go(state.current + 1);
+  $('clearResult').onclick = () => { state.questions[state.current].result = null; save(); render(false); };
+  $('insertQ').onclick = () => {
+    if (isRecorded(state.questions[NQ - 1])) { toast(`第${NQ}問に記録があるため挿入できません`); return; }
+    state.questions.splice(state.current, 0, emptyQ());
+    state.questions.length = NQ;
+    save(); render();
+  };
+  $('deleteQ').onclick = () => {
+    if (isRecorded(state.questions[state.current]) && !confirm(`第${state.current + 1}問を削除して、以降の問題を詰めますか？`)) return;
+    state.questions.splice(state.current, 1);
+    state.questions.push(emptyQ());
+    save(); render();
+  };
+  $('finish').onclick = () => {
+    const last = lastRecorded();
+    if (last < 0) { toast('まだ記録がありません'); return; }
+    if (!confirm(`第${last + 1}問までで試合を終了しますか？\n（あとから「記録を修正する」で再開できます）`)) return;
+    state.finished = true;
+    state.current = last;
+    save(); render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  $('hist').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-i]');
+    if (tr) { state.finished = false; go(+tr.dataset.i); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  });
+
+  // ---------- team setup ----------
+  function renderSetup() {
+    $('setupBody').innerHTML = [0, 1].map((t) => `
+      <div class="tsec t${t}">
+        <h3>${t ? '相手チーム' : '自チーム'}</h3>
+        <div class="grid">
+          <span>名前</span><input data-t="${t}" data-f="name" value="${esc(state.teams[t].name)}" style="grid-column: span 2">
+          ${state.teams[t].slots.map((pair, s) => `<span>${s + 1}枠</span>` +
+            pair.map((n, m) => `<input data-t="${t}" data-s="${s}" data-m="${m}" value="${esc(n)}" placeholder="${t ? '不明' : 'メンバー'}">`).join('')).join('')}
+        </div>
+      </div>`).join('') + `<div style="height:4px"></div>`;
+  }
+  $('setupBody').addEventListener('input', (e) => {
+    const el = e.target, t = +el.dataset.t;
+    if (el.dataset.f === 'name') state.teams[t].name = el.value;
+    else state.teams[t].slots[+el.dataset.s][+el.dataset.m] = el.value;
+    save();
+    if (t === 0) writeJSON(LAST_MY, state.teams[0]);
+  });
+  $('clearOpp').onclick = () => {
+    if (!confirm('相手チームの名前とメンバーを空にしますか？')) return;
+    state.teams[1] = emptyTeam('相手チーム');
+    save(); renderSetup();
+  };
+  $('setupDlg').addEventListener('close', () => render());
+  function openSetup() { renderSetup(); $('setupDlg').showModal(); }
+  $('btnSetup').onclick = openSetup;
+
+  // ---------- new match ----------
+  $('btnNew').onclick = () => {
+    if (lastRecorded() >= 0 && !confirm('現在の試合の記録を消して新しい試合を始めますか？\n（先に「コピー」でSheetsに転記してください）')) return;
+    writeJSON(LAST_MY, state.teams[0]);
+    state = newState();
+    save(); render(); openSetup();
+  };
+
+  // ---------- export ----------
+  const clean = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
+  function buildTSV(fmt) {
+    const scores = compute();
+    const last = lastRecorded();
+    const rows = [];
+    if (fmt === 'one') {
+      const [a, b] = state.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
+      rows.push(['No.', '解答', a, b, '備考',
+        ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), `${a}計`,
+        ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), `${b}計`]);
+    }
+    for (let i = 0; i <= last; i++) {
+      const q = state.questions[i], sc = scores[i];
+      const info = [i + 1, q.answer, resultText(q, 0), resultText(q, 1), noteText(q)];
+      if (fmt === 'one') {
+        rows.push([...info, ...sc.slots[0], sc.totals[0], ...sc.slots[1], sc.totals[1]]);
+      } else {
+        rows.push(['', '', '', '', '', ...sc.slots[0], ...sc.slots[1]]);
+        rows.push([...info, sc.totals[0], '', '', '', '', sc.totals[1], '', '', '', '']);
+      }
+    }
+    return rows.map((r) => r.map(clean).join('\t')).join('\n');
+  }
+  let fmt = 'two';
+  function renderExport() {
+    document.querySelectorAll('#fmtSeg button').forEach((b) => b.classList.toggle('sel', b.dataset.fmt === fmt));
+    $('fmtHint').textContent = fmt === 'two'
+      ? '今のスプレッドシートの A2 セルを選択して貼り付けてください。1問につき上段＝各枠の点数、下段＝No./解答/結果/備考/チーム点数（F列・K列）です。'
+      : '新しいシートの A1 セルに貼り付けてください。1問1行で、見出し行付きです。';
+    $('exportText').value = buildTSV(fmt);
+  }
+  $('fmtSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-fmt]'); if (b) { fmt = b.dataset.fmt; renderExport(); } });
+  $('btnExport').onclick = () => { renderExport(); $('exportDlg').showModal(); };
+  $('doCopy').onclick = async () => {
+    const text = $('exportText').value;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = $('exportText'); ta.focus(); ta.select();
+      if (!document.execCommand('copy')) { toast('コピーできませんでした。テキストを手動で選択してコピーしてください'); return; }
+    }
+    toast('コピーしました');
+  };
+
+  // ---------- misc ----------
+  let toastTimer;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  // 別タブで編集された場合に追従
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { const s = loadState(); if (s) { state = s; render(); } } });
+
+  render();
+  if (lastRecorded() < 0 && !state.teams[0].slots.flat().some((n) => n.trim())) openSetup();
+})();
+</script>
+</body>
+</html>
