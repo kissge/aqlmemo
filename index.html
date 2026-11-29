@@ -490,10 +490,13 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   };
 
   // ---------- export ----------
-  // セルは値そのもの、または { v, span, bg }（span=横結合数, bg=背景色）
+  // セルは値そのもの、または { v, span, style }（span=横結合数, style=HTML貼り付け時のCSS）
   const clean = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
   const cellV = (c) => (c && typeof c === 'object' ? c.v : c);
-  const COLOR_UP = '#e8453c', COLOR_DOWN = '#3a6fb0';
+  const STYLE_UP = 'background-color:#e8453c;color:#ffffff;font-weight:bold';
+  const STYLE_DOWN = 'background-color:#3a6fb0;color:#ffffff;font-weight:bold';
+  const STYLE_TOTAL = 'background-color:#eeeeee';
+  const total = (v) => ({ v, style: STYLE_TOTAL });
   function buildTSV(fmt) {
     return buildRows(fmt).map((r) => r.flatMap((c) => {
       const out = [clean(cellV(c))];
@@ -504,7 +507,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   function buildHTML(fmt) {
     const td = (c) => {
       const o = c && typeof c === 'object' ? c : { v: c };
-      const style = o.bg ? ` style="background-color:${o.bg};color:#ffffff;font-weight:bold"` : '';
+      const style = o.style ? ` style="${o.style}"` : '';
       return `<td${o.span > 1 ? ` colspan="${o.span}"` : ''}${style}>${esc(clean(o.v))}</td>`;
     };
     return '<meta charset="utf-8"><table><tbody>' +
@@ -519,17 +522,17 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       if ((state.setter || '').trim()) rows.push(['出題者', state.setter.trim()]);
       const [a, b] = state.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
       rows.push(['No.', '解答', a, b, '備考',
-        ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), `${a}計`,
-        ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), `${b}計`]);
+        ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), total(`${a}計`),
+        ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), total(`${b}計`)]);
     }
     for (let i = 0; i <= last; i++) {
       const q = state.questions[i], sc = scores[i];
       const info = [i + 1, q.answer, resultText(q, 0), resultText(q, 1), noteText(q)];
       const r = q.result;
       const slotCells = (t) => sc.slots[t].map((v, s) =>
-        r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, bg: r.kind === 'correct' ? COLOR_UP : COLOR_DOWN } : v);
+        r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, style: r.kind === 'correct' ? STYLE_UP : STYLE_DOWN } : v);
       if (fmt === 'one') {
-        rows.push([...info, ...slotCells(0), sc.totals[0], ...slotCells(1), sc.totals[1]]);
+        rows.push([...info, ...slotCells(0), total(sc.totals[0]), ...slotCells(1), total(sc.totals[1])]);
       } else {
         rows.push(['', '', '', '', '', ...slotCells(0), ...slotCells(1)]);
         rows.push([...info, { v: sc.totals[0], span: 5 }, { v: sc.totals[1], span: 5 }]);
