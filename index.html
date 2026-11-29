@@ -117,8 +117,6 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .dlg .foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .dlg textarea { width: 100%; height: 200px; font: 12px ui-monospace, Menlo, monospace; color: inherit;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre; }
-.seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.seg button.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
 .final { text-align: center; display: grid; gap: 10px; }
 .final h2 { margin: 0; font-size: 18px; }
 .final .vs { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-size: 15px; font-weight: 600; }
@@ -207,11 +205,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 <dialog id="exportDlg">
   <form method="dialog" class="dlg">
     <h2>Google Sheets 用にコピー</h2>
-    <div class="seg" id="fmtSeg">
-      <button type="button" data-fmt="two">シート形式（1問2行）</button>
-      <button type="button" data-fmt="one">1問1行（見出し付き）</button>
-    </div>
-    <p class="hint" id="fmtHint"></p>
+    <p class="hint">新しいシートの A1 セルに貼り付けてください。1問1行で、見出し行付きです。（シートの書式を崩したくない場合は ⌘+Shift+V / Ctrl+Shift+V で値のみ貼り付け）</p>
     <textarea id="exportText" readonly></textarea>
     <div class="foot">
       <button value="close">閉じる</button>
@@ -223,7 +217,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 <dialog id="archiveDlg">
   <form method="dialog" class="dlg">
     <h2>過去の試合</h2>
-    <p class="hint">「新しい試合」を押したときに、それまでの試合がここに保存されます（このブラウザ内のみ）。</p>
+    <p class="hint">「試合終了」または「新しい試合」を押したときに、試合がここに保存されます。保存後に修正した内容も自動で反映されます（このブラウザ内のみ）。</p>
     <div class="arch" id="archiveList"></div>
     <div class="foot"><span></span><button class="primary" value="close">閉じる</button></div>
   </form>
@@ -273,7 +267,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const loadState = () => normalizeState(readJSON(KEY));
 
   let state = loadState() || newState();
-  const save = () => writeJSON(KEY, state);
+  // 履歴に入っている試合（archiveId あり）は、保存のたびに履歴側も更新する
+  const save = () => { if (state.archiveId) archiveCurrent(); writeJSON(KEY, state); };
 
   // ---------- scoring ----------
   const prod = (a) => a.reduce((x, y) => x * y, 1);
@@ -464,7 +459,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     if (!confirm(`第${last + 1}問までで試合を終了しますか？\n（あとから「記録を修正する」で再開できます）`)) return;
     state.finished = true;
     state.current = last;
+    archiveCurrent();
     save(); render();
+    toast('履歴に保存しました');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   $('hist').addEventListener('click', (e) => {
@@ -515,10 +512,14 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 
   // ---------- archive (過去の試合) ----------
   const readArchive = () => { const a = readJSON(ARCHIVE); return Array.isArray(a) ? a : []; };
+  // 現在の試合を履歴に保存（同じ試合は上書き）
   function archiveCurrent() {
     if (lastRecorded() < 0) return;
+    if (!state.archiveId) state.archiveId = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     const a = readArchive();
-    a.unshift({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 8), savedAt: Date.now(), match: state });
+    const entry = { id: state.archiveId, savedAt: Date.now(), match: state };
+    const idx = a.findIndex((x) => x.id === state.archiveId);
+    if (idx >= 0) a[idx] = entry; else a.unshift(entry);
     writeJSON(ARCHIVE, a);
   }
   const fmtDate = (t) => {
@@ -537,7 +538,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       const names = m.teams.map((t, i) => esc(t.name || (i ? '相手チーム' : '自チーム')));
       const setter = (m.setter || '').trim();
       return `<div class="arch-item" data-id="${esc(it.id)}">
-        <div class="meta">${fmtDate(m.startedAt || it.savedAt)} ・ 全${last + 1}問${setter ? ` ・ 出題：${esc(setter)}` : ''}</div>
+        <div class="meta">${fmtDate(m.startedAt || it.savedAt)} ・ 全${last + 1}問${setter ? ` ・ 出題：${esc(setter)}` : ''}${it.id === state.archiveId ? ' ・ <b>表示中</b>' : ''}${m.finished ? '' : ' ・ 試合中'}</div>
         <div class="vs">${names[0]} <b>${tot[0]}</b> – <b>${tot[1]}</b> ${names[1]}</div>
         <div class="btns">
           <button type="button" class="danger" data-act="del">削除</button>
@@ -559,13 +560,16 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       $('archiveDlg').close();
       openExport(m);
     } else if (b.dataset.act === 'del') {
-      if (!confirm('この試合の記録を完全に削除しますか？')) return;
-      a.splice(idx, 1); writeJSON(ARCHIVE, a); renderArchive();
-    } else if (b.dataset.act === 'open') {
-      if (lastRecorded() >= 0 && !confirm('現在の試合を履歴に保存して、この試合を開きますか？')) return;
+      if (!confirm('この試合の記録を履歴から完全に削除しますか？')) return;
       a.splice(idx, 1); writeJSON(ARCHIVE, a);
+      if (state.archiveId === id) { delete state.archiveId; save(); }
+      renderArchive();
+    } else if (b.dataset.act === 'open') {
+      if (state.archiveId === id) { $('archiveDlg').close(); return; }
+      if (lastRecorded() >= 0 && !confirm('現在の試合を履歴に保存して、この試合を開きますか？')) return;
       archiveCurrent();
       state = m;
+      state.archiveId = id;
       save(); $('archiveDlg').close(); render();
       window.scrollTo({ top: 0 });
     }
@@ -573,7 +577,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   $('btnArchive').onclick = () => { renderArchive(); $('archiveDlg').showModal(); };
 
   // ---------- export ----------
-  // セルは値そのもの、または { v, span, style }（span=横結合数, style=HTML貼り付け時のCSS）
+  // セルは値そのもの、または { v, style }（style=HTML貼り付け時のCSS）
   const clean = (v) => String(v).replace(/[\t\r\n]+/g, ' ');
   const cellV = (c) => (c && typeof c === 'object' ? c.v : c);
   const STYLE_UP = 'background-color:#e8453c;color:#ffffff;font-weight:bold';
@@ -581,60 +585,42 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const STYLE_TOTAL = 'background-color:#eeeeee';
   const total = (v) => ({ v, style: STYLE_TOTAL });
   let exportSrc = null; // null = 現在の試合
-  function buildTSV(fmt) {
-    return buildRows(fmt).map((r) => r.flatMap((c) => {
-      const out = [clean(cellV(c))];
-      for (let k = 1; k < ((c && c.span) || 1); k++) out.push('');
-      return out;
-    }).join('\t')).join('\n');
+  function buildTSV() {
+    return buildRows().map((r) => r.map((c) => clean(cellV(c))).join('\t')).join('\n');
   }
-  function buildHTML(fmt) {
+  function buildHTML() {
     const td = (c) => {
       const o = c && typeof c === 'object' ? c : { v: c };
       const style = o.style ? ` style="${o.style}"` : '';
-      return `<td${o.span > 1 ? ` colspan="${o.span}"` : ''}${style}>${esc(clean(o.v))}</td>`;
+      return `<td${style}>${esc(clean(o.v))}</td>`;
     };
     return '<meta charset="utf-8"><table><tbody>' +
-      buildRows(fmt).map((r) => `<tr>${r.map(td).join('')}</tr>`).join('') +
+      buildRows().map((r) => `<tr>${r.map(td).join('')}</tr>`).join('') +
       '</tbody></table>';
   }
-  function buildRows(fmt) {
+  function buildRows() {
     const st = exportSrc || state;
     const scores = compute(st);
     const last = lastRecorded(st);
     const rows = [];
-    if (fmt === 'one') {
-      if ((st.setter || '').trim()) rows.push(['出題者', st.setter.trim()]);
-      const [a, b] = st.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
-      rows.push(['No.', '解答', a, b, '備考',
-        ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), total(`${a}計`),
-        ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), total(`${b}計`)]);
-    }
+    if ((st.setter || '').trim()) rows.push(['出題者', st.setter.trim()]);
+    const [a, b] = st.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
+    rows.push(['No.', '解答', a, b, '備考',
+      ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), total(`${a}計`),
+      ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), total(`${b}計`)]);
     for (let i = 0; i <= last; i++) {
       const q = st.questions[i], sc = scores[i];
       const info = [i + 1, q.answer, resultText(q, 0, st), resultText(q, 1, st), noteText(q)];
       const r = q.result;
       const slotCells = (t) => sc.slots[t].map((v, s) =>
         r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, style: r.kind === 'correct' ? STYLE_UP : STYLE_DOWN } : v);
-      if (fmt === 'one') {
-        rows.push([...info, ...slotCells(0), total(sc.totals[0]), ...slotCells(1), total(sc.totals[1])]);
-      } else {
-        rows.push(['', '', '', '', '', ...slotCells(0), ...slotCells(1)]);
-        rows.push([...info, { v: sc.totals[0], span: 5 }, { v: sc.totals[1], span: 5 }]);
-      }
+      rows.push([...info, ...slotCells(0), total(sc.totals[0]), ...slotCells(1), total(sc.totals[1])]);
     }
     return rows;
   }
-  let fmt = 'two';
   function renderExport() {
-    document.querySelectorAll('#fmtSeg button').forEach((b) => b.classList.toggle('sel', b.dataset.fmt === fmt));
-    $('fmtHint').textContent = fmt === 'two'
-      ? '今のスプレッドシートの A2 セルを選択して貼り付けてください。1問につき上段＝各枠の点数、下段＝No./解答/結果/備考/チーム点数（F列・K列）です。'
-      : '新しいシートの A1 セルに貼り付けてください。1問1行で、見出し行付きです。';
-    $('fmtHint').textContent += '（シートの書式を崩したくない場合は ⌘+Shift+V / Ctrl+Shift+V で値のみ貼り付け）';
-    $('exportText').value = buildTSV(fmt);
+    $('exportText').value = buildTSV();
   }
-  $('fmtSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-fmt]'); if (b) { fmt = b.dataset.fmt; renderExport(); } });
   function openExport(src = null) {
     exportSrc = src;
     renderExport();
@@ -643,7 +629,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   $('btnExport').onclick = () => openExport();
   $('doCopy').onclick = async () => {
     // Google Sheets はプレーンテキストだと1セルに貼られることがあるため、HTMLの表も一緒に載せる
-    const text = buildTSV(fmt), html = buildHTML(fmt);
+    const text = buildTSV(), html = buildHTML();
     let ok = false;
     const onCopy = (e) => {
       e.clipboardData.setData('text/plain', text);
