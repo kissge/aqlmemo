@@ -62,7 +62,9 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .field > span { flex: 0 0 auto; width: 3em; color: var(--muted); font-size: 13px; }
 .row { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; margin-top: 10px; }
 .row .sub { display: flex; gap: 6px; flex-wrap: wrap; }
-.row .sub button { font-size: 13px; color: var(--muted); }
+.row .minor button { font-size: 13px; color: var(--muted); }
+.setter { text-align: center; font-size: 12px; color: var(--muted); margin: -6px 0 6px; }
+.setter:empty { display: none; }
 
 .through { margin: 6px 0 10px; }
 .through button { width: 100%; padding: 10px; font-weight: 600; color: var(--through); }
@@ -155,11 +157,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       <div class="qno">第 <span id="qno"></span> 問</div>
       <button id="next" aria-label="次の問題">▶</button>
     </div>
+    <div class="setter" id="setterLine"></div>
     <label class="field"><span>正解</span><input id="answer" autocomplete="off" enterkeyhint="next" placeholder="正解の答え（Enterで次へ）"></label>
     <div id="picker"></div>
     <label class="field"><span>備考</span><input id="note" autocomplete="off" placeholder="任意"></label>
     <div class="row">
-      <div class="sub">
+      <div class="sub minor">
         <button id="clearResult">結果を消す</button>
         <button id="insertQ">ここに1問挿入</button>
         <button id="deleteQ">この問題を削除</button>
@@ -351,6 +354,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   }
 
   function renderInputs() {
+    $('setterLine').textContent = (state.setter || '').trim() ? `出題：${state.setter.trim()}` : '';
     const q = state.questions[state.current];
     $('qno').textContent = state.current + 1;
     $('answer').value = q.answer;
@@ -380,6 +384,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const res = tot[0] === tot[1] ? '同点' : `${tot[0] > tot[1] ? names[0] : names[1]} の勝ち`;
     $('final').innerHTML = `
       <h2>試合終了（全${last + 1}問）</h2>
+      ${(state.setter || '').trim() ? `<div class="setter" style="margin:0">出題：${esc(state.setter.trim())}</div>` : ''}
       <div class="vs"><span>${names[0]} <b>${tot[0]}</b></span><span>–</span><span><b>${tot[1]}</b> ${names[1]}</span></div>
       <div class="win">${res}</div>
       <div class="row">
@@ -446,7 +451,10 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 
   // ---------- team setup ----------
   function renderSetup() {
-    $('setupBody').innerHTML = [0, 1].map((t) => `
+    $('setupBody').innerHTML = `
+      <div class="tsec"><div class="grid">
+        <span>出題者</span><input data-f="setter" value="${esc(state.setter || '')}" placeholder="出題者名" style="grid-column: span 2">
+      </div></div><div style="height:10px"></div>` + [0, 1].map((t) => `
       <div class="tsec t${t}">
         <h3>${t ? '相手チーム' : '自チーム'}</h3>
         <div class="grid">
@@ -458,6 +466,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   }
   $('setupBody').addEventListener('input', (e) => {
     const el = e.target, t = +el.dataset.t;
+    if (el.dataset.f === 'setter') { state.setter = el.value; save(); return; }
     if (el.dataset.f === 'name') state.teams[t].name = el.value;
     else state.teams[t].slots[+el.dataset.s][+el.dataset.m] = el.value;
     save();
@@ -487,6 +496,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const last = lastRecorded();
     const rows = [];
     if (fmt === 'one') {
+      if ((state.setter || '').trim()) rows.push(['出題者', state.setter.trim()]);
       const [a, b] = state.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
       rows.push(['No.', '解答', a, b, '備考',
         ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), `${a}計`,
