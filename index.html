@@ -141,6 +141,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg);
   padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
 .toast.show { opacity: 1; }
+/* 目立たせる版（コピー完了など）：画面中央に、通常より5%大きく */
+.toast.center { top: 50%; bottom: auto; transform: translate(-50%, -50%); font-size: 13.65px; padding: 8.4px 14.7px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); }
 
 @media (max-width: 520px) {
   .score { grid-template-columns: 1fr; }
@@ -445,10 +448,15 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       <div class="win">${res}</div>
       <div class="row">
         <button type="button" id="finalEdit">記録を修正する</button>
-        <button type="button" class="primary" id="finalCopy">Sheets用にコピー</button>
+        <button type="button" class="primary" id="finalCopy">Google Sheets用にコピー</button>
       </div>`;
     $('finalEdit').onclick = () => { state.finished = false; save(); render(); };
-    $('finalCopy').onclick = () => $('btnExport').click();
+    // 即コピーし、失敗したときだけダイアログを出す
+    $('finalCopy').onclick = async () => {
+      exportSrc = null;
+      if (await copyExport()) toast('コピーしました', true);
+      else { openExport(); toast('コピーできませんでした。テキストを手動で選択してコピーしてください'); }
+    };
   }
 
   // ---------- question panel events ----------
@@ -678,7 +686,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     $('exportDlg').showModal();
   }
   $('btnExport').onclick = () => openExport();
-  $('doCopy').onclick = async () => {
+  async function copyExport() {
     // Google Sheets はプレーンテキストだと1セルに貼られることがあるため、HTMLの表も一緒に載せる
     const text = buildTSV(), html = buildHTML();
     let ok = false;
@@ -700,13 +708,22 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
         ok = true;
       } catch { /* ignore */ }
     }
-    toast(ok ? 'コピーしました' : 'コピーできませんでした。テキストを手動で選択してコピーしてください');
+    return ok;
+  }
+  $('doCopy').onclick = async () => {
+    const ok = await copyExport();
+    if (ok) toast('コピーしました', true);
+    else toast('コピーできませんでした。テキストを手動で選択してコピーしてください');
   };
 
   // ---------- misc ----------
   let toastTimer;
-  function toast(msg) {
-    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  function toast(msg, center = false) {
+    const el = $('toast');
+    // モーダル表示中は背景の裏に隠れるので、開いているダイアログの中へ移す
+    const host = document.querySelector('dialog[open]') || document.body;
+    if (el.parentNode !== host) host.appendChild(el);
+    el.textContent = msg; el.classList.toggle('center', center); el.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
   }
   // 別タブで編集された場合に追従
