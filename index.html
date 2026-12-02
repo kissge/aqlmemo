@@ -328,7 +328,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     if (r.team !== team) {
       return r.kind === 'wrong' && sc.unlocked.length ? `（${sc.unlocked.map((s) => `${s + 1}`).join('、')}枠封鎖解除）` : '';
     }
-    let t = (r.kind === 'wrong' ? '×' : '') + personLabel(team, r.slot, r.member, st);
+    let t = (r.kind === 'wrong' ? '× ' : '') + personLabel(team, r.slot, r.member, st);
     if (r.kind === 'wrong' && sc.locked != null) t += `（${sc.locked + 1}枠封鎖）`;
     return t;
   }
@@ -649,7 +649,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     // 「相手メンバー」は「自チーム計」の真上、相手の各枠のメンバーは「相手チームn枠」の真上
     const members = (t) => st.teams[t].slots.map((pair) => pair.map((n) => n.trim()).filter(Boolean).join('／'));
     const [my, opp] = last >= 0 ? scores[last].totals : [1, 1];
-    const result = `${my > opp ? '勝利' : my < opp ? '敗北' : '引き分け'}（${my}-${opp}）`;
+    const result = `${my > opp ? '勝利' : my < opp ? '敗北' : '引き分け'}（${my} - ${opp}）`;
     rows.push(['出題者', (st.setter || '').trim(), '試合結果', result, '', '参加メンバー', ...members(0),
       '相手メンバー', ...members(1)]);
     const [a, b] = st.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
