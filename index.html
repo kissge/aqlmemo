@@ -9,14 +9,14 @@
   --bg: #f6f6f4; --card: #fff; --fg: #1d1d1f; --muted: #6b6b70; --line: #dcdcd8;
   --accent: #2f5bd3; --ok: #d93a2b; --ng: #3a6fb0; --through: #8a8a8f;
   --t0: #e3efdd; --t0s: #4f7d3c; --t1: #e6e0f2; --t1s: #6a55a0;
-  --sel: #fff4c2;
+  --sel: #fff4c2; --reach: #ffd23f; --reachfg: #1d1d1f; --upreach: #ec8635;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #161618; --card: #222225; --fg: #eaeaea; --muted: #9a9aa0; --line: #3a3a3e;
     --accent: #7c9bff; --ok: #ff6b5b; --ng: #6fa4e8; --through: #9a9aa0;
     --t0: #26331f; --t0s: #9bc985; --t1: #2c2639; --t1s: #b5a2e6;
-    --sel: #4a3f12;
+    --sel: #4a3f12; --reach: #e0b100; --reachfg: #1d1d1f; --upreach: #f08e2e;
   }
 }
 * { box-sizing: border-box; }
@@ -54,6 +54,8 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .cell.up { background: var(--ok); color: #fff; } .cell.up small { color: #fff; }
 .cell.down { background: var(--ng); color: #fff; } .cell.down small { color: #fff; }
 .sb .cell.locked { background: var(--line); color: var(--muted); } .sb .cell.locked small { color: var(--muted); }
+.sb .cell.reach { background: var(--reach); color: var(--reachfg); } .sb .cell.reach small { color: var(--reachfg); }
+.sb .cell.upreach { background: var(--upreach); color: var(--reachfg); } .sb .cell.upreach small { color: var(--reachfg); }
 
 /* question panel */
 .qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -100,7 +102,9 @@ td.t0c { background: var(--t0); } td.t1c { background: var(--t1); }
 td.up { background: var(--ok); color: #fff; font-weight: 700; }
 td.down { background: var(--ng); color: #fff; font-weight: 700; }
 td.locked { background: var(--line); color: var(--muted); }
-tr.cur td:not(.up):not(.down):not(.locked) { background: var(--sel); }
+td.reach { background: var(--reach); color: var(--reachfg); font-weight: 700; }
+td.upreach { background: var(--upreach); color: var(--reachfg); font-weight: 700; }
+tr.cur td:not(.up):not(.down):not(.locked):not(.reach):not(.upreach) { background: var(--sel); }
 tbody tr { cursor: pointer; }
 .empty { color: var(--muted); font-size: 13px; }
 
@@ -274,6 +278,15 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 
   // ---------- scoring ----------
   const prod = (a) => a.reduce((x, y) => x * y, 1);
+  const WIN = 200; // この点数に到達すると勝利（表示もこれが上限）
+  // スコア表示・シート用のセルの見た目（優先順：封鎖 > 正解でリーチ > リーチ > 正解/誤答）
+  function slotState(sc, r, t, s) {
+    if (sc.x[t][s] >= 2) return 'locked';
+    const hit = r && r.kind !== 'through' && r.team === t && r.slot === s;
+    if (sc.reach[t][s]) return hit && r.kind === 'correct' ? 'upreach' : 'reach';
+    if (hit) return r.kind === 'correct' ? 'up' : 'down';
+    return '';
+  }
   function compute(st = state) {
     const s = [Array(NS).fill(1), Array(NS).fill(1)];
     const x = [Array(NS).fill(0), Array(NS).fill(0)]; // 各枠のバツ数（2で封鎖）
@@ -290,8 +303,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
           for (let i = 0; i < NS; i++) if (x[o][i] >= 2) { x[o][i] = 1; unlocked.push(i); }
         }
       }
-      return { slots: [s[0].slice(), s[1].slice()], totals: [prod(s[0]), prod(s[1])],
-        x: [x[0].slice(), x[1].slice()], locked, unlocked };
+      const raw = [prod(s[0]), prod(s[1])];
+      // リーチ：封鎖でなく、その枠が次に正解すると勝利に届く枠（すでに勝利したチームは対象外）
+      const reach = [0, 1].map((t) => s[t].map((v, i) =>
+        raw[t] < WIN && x[t][i] < 2 && raw[t] / v * (v + 1) >= WIN));
+      return { slots: [s[0].slice(), s[1].slice()], totals: raw.map((v) => Math.min(v, WIN)),
+        x: [x[0].slice(), x[1].slice()], reach, locked, unlocked };
     });
   }
   const isRecorded = (q) => !!(q.result || q.answer.trim() || q.note.trim());
@@ -332,9 +349,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
         <div class="top"><span class="name">${esc(state.teams[t].name || (t ? '相手チーム' : '自チーム'))}</span>
           <span class="total">${sc.totals[t]}</span></div>
         <div class="cells">${sc.slots[t].map((v, s) => {
-          let cls = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : '';
+          const cls = slotState(sc, r, t, s);
           const xs = sc.x[t][s];
-          if (xs >= 2) cls += ' locked';
           return `<div class="cell ${cls}"><small>${s + 1}枠${xs >= 2 ? ' 封鎖' : xs ? ' ×' : ''}</small>${v}</div>`;
         }).join('')}</div>
       </div>`).join('');
@@ -382,8 +398,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
         <td>${esc(noteText(q))}</td>`;
       for (const t of [0, 1]) {
         sc.slots[t].forEach((v, s) => {
-          const c = sc.x[t][s] >= 2 ? 'locked'
-            : r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : `t${t}c`;
+          const c = slotState(sc, r, t, s) || `t${t}c`;
           html += `<td class="${c}">${v}</td>`;
         });
         html += `<td class="tot t${t}c">${sc.totals[t]}</td>`;
@@ -607,6 +622,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const STYLE_DOWN = 'background-color:#3a6fb0;color:#ffffff;font-weight:bold';
   const STYLE_TOTAL = 'background-color:#eeeeee';
   const STYLE_LOCKED = 'background-color:#bdbdbd';
+  const STYLE_REACH = 'background-color:#ffd23f;font-weight:bold';
+  const STYLE_UPREACH = 'background-color:#f38c3e;font-weight:bold';
+  const SLOT_STYLE = { locked: STYLE_LOCKED, reach: STYLE_REACH, upreach: STYLE_UPREACH, up: STYLE_UP, down: STYLE_DOWN };
   const total = (v) => ({ v, style: STYLE_TOTAL });
   let exportSrc = null; // null = 現在の試合
   function buildTSV() {
@@ -639,9 +657,10 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       const info = [i + 1, q.answer, resultText(q, 0, sc, st), resultText(q, 1, sc, st),
         q.result && q.result.kind === 'through' ? 'スルー' : '', q.note.trim()];
       const r = q.result;
-      const slotCells = (t) => sc.slots[t].map((v, s) =>
-        sc.x[t][s] >= 2 ? { v, style: STYLE_LOCKED }
-        : r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, style: r.kind === 'correct' ? STYLE_UP : STYLE_DOWN } : v);
+      const slotCells = (t) => sc.slots[t].map((v, s) => {
+        const k = slotState(sc, r, t, s);
+        return k ? { v, style: SLOT_STYLE[k] } : v;
+      });
       rows.push([...info, ...slotCells(0), total(sc.totals[0]), ...slotCells(1), total(sc.totals[1])]);
     }
     return rows;
