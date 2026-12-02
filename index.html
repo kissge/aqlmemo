@@ -630,6 +630,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const STYLE_DOWN = 'background-color:#3a6fb0;color:#ffffff;font-weight:bold';
   const STYLE_TOTAL = 'background-color:#eeeeee';
   const STYLE_LOCKED = 'background-color:#bdbdbd';
+  const STYLE_OK_TEXT = 'color:#d93a2b';
+  const STYLE_NG_TEXT = 'color:#3a6fb0';
   const STYLE_REACH = 'background-color:#ffd23f;font-weight:bold';
   const STYLE_UPREACH = 'background-color:#f38c3e;font-weight:bold';
   const SLOT_STYLE = { locked: STYLE_LOCKED, reach: STYLE_REACH, upreach: STYLE_UPREACH, up: STYLE_UP, down: STYLE_DOWN };
@@ -666,9 +668,14 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), total(`${b}計`)]);
     for (let i = 0; i <= last; i++) {
       const q = st.questions[i], sc = scores[i];
-      const info = [i + 1, q.answer, resultText(q, 0, sc, st), resultText(q, 1, sc, st),
-        q.result && q.result.kind === 'through' ? 'スルー' : '', q.note.trim()];
       const r = q.result;
+      // 正答者は赤字・誤答者は青字（相手側の「封鎖解除」表記は色なし）
+      const resCell = (t) => {
+        const v = resultText(q, t, sc, st);
+        return r && r.kind !== 'through' && r.team === t ? { v, style: r.kind === 'correct' ? STYLE_OK_TEXT : STYLE_NG_TEXT } : v;
+      };
+      const info = [i + 1, q.answer, resCell(0), resCell(1),
+        r && r.kind === 'through' ? 'スルー' : '', q.note.trim()];
       const slotCells = (t) => sc.slots[t].map((v, s) => {
         const k = slotState(sc, r, t, s);
         return k ? { v, style: SLOT_STYLE[k] } : v;
