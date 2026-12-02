@@ -646,8 +646,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const last = lastRecorded(st);
     const rows = [];
     // 「参加メンバー」は「備考」の真上、各枠のメンバーは「自チームn枠」の真上
-    const members = st.teams[0].slots.map((pair) => pair.map((n) => n.trim()).filter(Boolean).join('／'));
-    rows.push(['出題者', (st.setter || '').trim(), '', '', '', '参加メンバー', ...members]);
+    // 「相手メンバー」は「自チーム計」の真上、相手の各枠のメンバーは「相手チームn枠」の真上
+    const members = (t) => st.teams[t].slots.map((pair) => pair.map((n) => n.trim()).filter(Boolean).join('／'));
+    const [my, opp] = last >= 0 ? scores[last].totals : [1, 1];
+    const result = `${my > opp ? '勝利' : my < opp ? '敗北' : '引き分け'}（${my}-${opp}）`;
+    rows.push(['出題者', (st.setter || '').trim(), '試合結果', result, '', '参加メンバー', ...members(0),
+      '相手メンバー', ...members(1)]);
     const [a, b] = st.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
     rows.push(['No.', '解答', a, b, 'スルー', '備考',
       ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), total(`${a}計`),
