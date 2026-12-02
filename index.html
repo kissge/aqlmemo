@@ -53,6 +53,7 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .sb .cell small { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
 .cell.up { background: var(--ok); color: #fff; } .cell.up small { color: #fff; }
 .cell.down { background: var(--ng); color: #fff; } .cell.down small { color: #fff; }
+.sb .cell.locked { background: var(--line); color: var(--muted); } .sb .cell.locked small { color: var(--muted); }
 
 /* question panel */
 .qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -98,7 +99,8 @@ td.tot { font-weight: 700; }
 td.t0c { background: var(--t0); } td.t1c { background: var(--t1); }
 td.up { background: var(--ok); color: #fff; font-weight: 700; }
 td.down { background: var(--ng); color: #fff; font-weight: 700; }
-tr.cur td:not(.up):not(.down) { background: var(--sel); }
+td.locked { background: var(--line); color: var(--muted); }
+tr.cur td:not(.up):not(.down):not(.locked) { background: var(--sel); }
 tbody tr { cursor: pointer; }
 .empty { color: var(--muted); font-size: 13px; }
 
@@ -274,10 +276,22 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const prod = (a) => a.reduce((x, y) => x * y, 1);
   function compute(st = state) {
     const s = [Array(NS).fill(1), Array(NS).fill(1)];
+    const x = [Array(NS).fill(0), Array(NS).fill(0)]; // 各枠のバツ数（2で封鎖）
     return st.questions.map((q) => {
       const r = q.result;
-      if (r && r.kind !== 'through') s[r.team][r.slot] = r.kind === 'correct' ? s[r.team][r.slot] + 1 : 1;
-      return { slots: [s[0].slice(), s[1].slice()], totals: [prod(s[0]), prod(s[1])] };
+      let locked = null, unlocked = []; // この問題で封鎖された自枠 / 封鎖解除された相手枠
+      if (r && r.kind !== 'through') {
+        if (r.kind === 'correct') s[r.team][r.slot]++;
+        else {
+          s[r.team][r.slot] = 1;
+          x[r.team][r.slot] = Math.min(x[r.team][r.slot] + 1, 2);
+          if (x[r.team][r.slot] === 2) locked = r.slot;
+          const o = 1 - r.team;
+          for (let i = 0; i < NS; i++) if (x[o][i] >= 2) { x[o][i] = 1; unlocked.push(i); }
+        }
+      }
+      return { slots: [s[0].slice(), s[1].slice()], totals: [prod(s[0]), prod(s[1])],
+        x: [x[0].slice(), x[1].slice()], locked, unlocked };
     });
   }
   const isRecorded = (q) => !!(q.result || q.answer.trim() || q.note.trim());
@@ -290,10 +304,16 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const name = member == null ? '' : (st.teams[team].slots[slot][member] || '').trim();
     return name || `${slot + 1}枠`;
   }
-  function resultText(q, team, st = state) {
+  // sc: compute() のその問題の結果（封鎖・封鎖解除の表示に使う）
+  function resultText(q, team, sc, st = state) {
     const r = q.result;
-    if (!r || r.kind === 'through' || r.team !== team) return '';
-    return (r.kind === 'wrong' ? '×' : '') + personLabel(team, r.slot, r.member, st);
+    if (!r || r.kind === 'through') return '';
+    if (r.team !== team) {
+      return r.kind === 'wrong' && sc.unlocked.length ? `（${sc.unlocked.map((s) => `${s + 1}`).join('、')}枠封鎖解除）` : '';
+    }
+    let t = (r.kind === 'wrong' ? '×' : '') + personLabel(team, r.slot, r.member, st);
+    if (r.kind === 'wrong' && sc.locked != null) t += `（${sc.locked + 1}枠封鎖）`;
+    return t;
   }
   function noteText(q) {
     const parts = [];
@@ -312,8 +332,10 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
         <div class="top"><span class="name">${esc(state.teams[t].name || (t ? '相手チーム' : '自チーム'))}</span>
           <span class="total">${sc.totals[t]}</span></div>
         <div class="cells">${sc.slots[t].map((v, s) => {
-          const cls = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : '';
-          return `<div class="cell ${cls}"><small>${s + 1}枠</small>${v}</div>`;
+          let cls = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : '';
+          const xs = sc.x[t][s];
+          if (xs >= 2) cls += ' locked';
+          return `<div class="cell ${cls}"><small>${s + 1}枠${xs >= 2 ? ' 封鎖' : xs ? ' ×' : ''}</small>${v}</div>`;
         }).join('')}</div>
       </div>`).join('');
   }
@@ -356,11 +378,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       const resCls = (t) => r && r.kind !== 'through' && r.team === t ? (r.kind === 'correct' ? 'res-ok' : 'res-ng') : '';
       html += `<tr data-i="${i}" class="${i === state.current ? 'cur' : ''}">
         <td>${i + 1}</td><td class="ans">${esc(q.answer)}</td>
-        <td class="${resCls(0)}">${esc(resultText(q, 0))}</td><td class="${resCls(1)}">${esc(resultText(q, 1))}</td>
+        <td class="${resCls(0)}">${esc(resultText(q, 0, sc))}</td><td class="${resCls(1)}">${esc(resultText(q, 1, sc))}</td>
         <td>${esc(noteText(q))}</td>`;
       for (const t of [0, 1]) {
         sc.slots[t].forEach((v, s) => {
-          const c = r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : `t${t}c`;
+          const c = sc.x[t][s] >= 2 ? 'locked'
+            : r && r.kind !== 'through' && r.team === t && r.slot === s ? (r.kind === 'correct' ? 'up' : 'down') : `t${t}c`;
           html += `<td class="${c}">${v}</td>`;
         });
         html += `<td class="tot t${t}c">${sc.totals[t]}</td>`;
@@ -583,6 +606,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const STYLE_UP = 'background-color:#e8453c;color:#ffffff;font-weight:bold';
   const STYLE_DOWN = 'background-color:#3a6fb0;color:#ffffff;font-weight:bold';
   const STYLE_TOTAL = 'background-color:#eeeeee';
+  const STYLE_LOCKED = 'background-color:#bdbdbd';
   const total = (v) => ({ v, style: STYLE_TOTAL });
   let exportSrc = null; // null = 現在の試合
   function buildTSV() {
@@ -603,17 +627,21 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const scores = compute(st);
     const last = lastRecorded(st);
     const rows = [];
-    if ((st.setter || '').trim()) rows.push(['出題者', st.setter.trim()]);
+    // 「参加メンバー」は「備考」の真上、各枠のメンバーは「自チームn枠」の真上
+    const members = st.teams[0].slots.map((pair) => pair.map((n) => n.trim()).filter(Boolean).join('／'));
+    rows.push(['出題者', (st.setter || '').trim(), '', '', '', '参加メンバー', ...members]);
     const [a, b] = st.teams.map((t, i) => t.name || (i ? '相手チーム' : '自チーム'));
-    rows.push(['No.', '解答', a, b, '備考',
+    rows.push(['No.', '解答', a, b, 'スルー', '備考',
       ...[1, 2, 3, 4, 5].map((s) => `${a}${s}枠`), total(`${a}計`),
       ...[1, 2, 3, 4, 5].map((s) => `${b}${s}枠`), total(`${b}計`)]);
     for (let i = 0; i <= last; i++) {
       const q = st.questions[i], sc = scores[i];
-      const info = [i + 1, q.answer, resultText(q, 0, st), resultText(q, 1, st), noteText(q)];
+      const info = [i + 1, q.answer, resultText(q, 0, sc, st), resultText(q, 1, sc, st),
+        q.result && q.result.kind === 'through' ? 'スルー' : '', q.note.trim()];
       const r = q.result;
       const slotCells = (t) => sc.slots[t].map((v, s) =>
-        r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, style: r.kind === 'correct' ? STYLE_UP : STYLE_DOWN } : v);
+        sc.x[t][s] >= 2 ? { v, style: STYLE_LOCKED }
+        : r && r.kind !== 'through' && r.team === t && r.slot === s ? { v, style: r.kind === 'correct' ? STYLE_UP : STYLE_DOWN } : v);
       rows.push([...info, ...slotCells(0), total(sc.totals[0]), ...slotCells(1), total(sc.totals[1])]);
     }
     return rows;
