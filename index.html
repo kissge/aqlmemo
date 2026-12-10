@@ -20,7 +20,7 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg);
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 15px; }
 button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
   border-radius: 8px; padding: 6px 10px; cursor: pointer; touch-action: manipulation; }
@@ -30,14 +30,19 @@ input { font: inherit; color: inherit; background: var(--card); border: 1px soli
   border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
 input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+/* 画面全体は縦スクロールさせず、記録テーブルだけをスクロールさせる */
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.bar { flex: none; z-index: 5; display: flex; align-items: center; gap: 8px;
   padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
 .bar h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; }
 .bar .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .bar .actions button { padding: 6px 9px; font-size: 13px; }
 
-main > * { min-width: 0; }
-main { max-width: 980px; margin: 0 auto; padding: 12px 16px 48px; display: grid; gap: 12px; }
+main { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 980px; margin: 0 auto;
+  padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+main > * { min-width: 0; flex: none; }
+/* 画面に収まるときは残りの高さいっぱい、狭い画面では最低限の高さを確保して main ごとスクロール */
+main > .history { flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; }
 section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 
 /* scoreboard */
@@ -91,11 +96,12 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 
 /* history */
 .history h2 { font-size: 14px; margin: 0 0 8px; }
-.tablewrap { overflow-x: auto; }
+.tablewrap { flex: 1; min-height: 0; overflow: auto; }
+thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; white-space: nowrap; text-align: center; }
 th { font-size: 11px; color: var(--muted); font-weight: 600; }
-td.ans { text-align: left; white-space: normal; min-width: 8em; }
+td.ans, td.note { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 8em; }
 td.res-ok { color: var(--ok); font-weight: 600; } td.res-ng { color: var(--ng); font-weight: 600; }
 td.tot { font-weight: 700; }
 td.t0c { background: var(--t0); } td.t1c { background: var(--t1); }
@@ -149,7 +155,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   .score { grid-template-columns: 1fr; }
   .bar h1 { font-size: 15px; }
   .bar { padding: 8px 12px; gap: 6px; }
-  .bar .actions { gap: 4px; flex-wrap: nowrap; }
+  .bar .actions { gap: 4px; }
   .bar .actions button { padding: 6px 7px; font-size: 12px; }
 }
 </style>
@@ -158,6 +164,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 <header class="bar">
   <h1>AQLメモ</h1>
   <div class="actions">
+    <button id="btnUndo" title="元に戻す（Ctrl+Z / ⌘Z）" aria-label="元に戻す" disabled>↶</button>
+    <button id="btnRedo" title="やり直す（Ctrl+Shift+Z / ⌘⇧Z）" aria-label="やり直す" disabled>↷</button>
     <button id="btnSetup">チーム設定</button>
     <button id="btnExport">コピー</button>
     <button id="btnNew">新しい試合</button>
@@ -179,7 +187,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     <div class="setter" id="setterLine"></div>
     <label class="field"><span>正解</span><input id="answer" autocomplete="off" enterkeyhint="next" placeholder="正解の答え（Enterで次へ）"></label>
     <div id="picker"></div>
-    <label class="field"><span>備考</span><input id="note" autocomplete="off" placeholder="任意"></label>
+    <label class="field"><span>備考</span><input id="note" autocomplete="off" enterkeyhint="next" placeholder="任意（Enterで次へ）"></label>
     <div class="row">
       <div class="sub minor">
         <button id="clearResult">結果を消す</button>
@@ -203,7 +211,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   <form method="dialog" class="dlg">
     <h2>チーム設定</h2>
     <div id="setupBody"></div>
-    <p class="hint">自チームは次の試合でもこの内容が自動入力されます。相手チームは分かる名前だけ入力してください（空欄の枠は「n枠」として記録できます）。</p>
+    <p class="hint">自チーム・相手チームとも、次の試合にこの内容が引き継がれます（相手が変わったら「相手チームを空にする」）。相手チームは分かる名前だけ入力してください（空欄の枠は「n枠」として記録できます）。</p>
     <div class="foot">
       <button type="button" id="clearOpp">相手チームを空にする</button>
       <button class="primary" value="close">閉じる</button>
@@ -243,6 +251,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   const NQ = 42, NS = 5;
 
   const $ = (id) => document.getElementById(id);
+  const mainEl = document.querySelector('main');
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function readJSON(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
@@ -398,7 +407,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       html += `<tr data-i="${i}" class="${i === state.current ? 'cur' : ''}">
         <td>${i + 1}</td><td class="ans">${esc(q.answer)}</td>
         <td class="${resCls(0)}">${esc(resultText(q, 0, sc))}</td><td class="${resCls(1)}">${esc(resultText(q, 1, sc))}</td>
-        <td>${esc(noteText(q))}</td>`;
+        <td class="note">${esc(noteText(q))}</td>`;
       for (const t of [0, 1]) {
         sc.slots[t].forEach((v, s) => {
           const c = slotState(sc, r, t, s) || `t${t}c`;
@@ -430,6 +439,16 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     renderHistory(scores);
     renderFinal(scores);
     if (withInputs) renderInputs();
+    scrollCurRowIntoView();
+  }
+  // 記録テーブル内で、現在の問題の行が見えるようにスクロール（ページ自体は動かさない）
+  function scrollCurRowIntoView() {
+    const wrap = $('hist').parentElement, tr = $('hist').querySelector('tr.cur');
+    if (!tr) return;
+    const w = wrap.getBoundingClientRect(), r = tr.getBoundingClientRect();
+    const top = w.top + ($('hist').tHead ? $('hist').tHead.offsetHeight : 0), bottom = w.top + wrap.clientHeight;
+    if (r.top < top) wrap.scrollTop -= top - r.top;
+    else if (r.bottom > bottom) wrap.scrollTop += r.bottom - bottom;
   }
 
   function renderFinal(scores) {
@@ -450,7 +469,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
         <button type="button" id="finalEdit">記録を修正する</button>
         <button type="button" class="primary" id="finalCopy">Google Sheets用にコピー</button>
       </div>`;
-    $('finalEdit').onclick = () => { state.finished = false; save(); render(); };
+    $('finalEdit').onclick = () => { record('記録を修正する'); state.finished = false; save(); render(); };
     // 即コピーし、失敗したときだけダイアログを出す
     $('finalCopy').onclick = async () => {
       exportSrc = null;
@@ -473,28 +492,35 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     let next;
     if (kind === 'through') next = { kind };
     else next = { kind, team: +b.dataset.team, slot: +b.dataset.slot, member: b.dataset.member === '' ? null : +b.dataset.member };
+    record(`第${state.current + 1}問の結果`);
     // 同じボタンをもう一度押したら取り消し
     q.result = JSON.stringify(q.result) === JSON.stringify(next) ? null : next;
     save(); render(false);
   });
 
-  $('answer').addEventListener('input', (e) => { state.questions[state.current].answer = e.target.value; save(); renderHistory(compute()); });
-  $('note').addEventListener('input', (e) => { state.questions[state.current].note = e.target.value; save(); renderHistory(compute()); });
-  $('answer').addEventListener('keydown', (e) => {
+  $('answer').addEventListener('input', (e) => { record(`第${state.current + 1}問の正解`, `answer:${state.current}`); state.questions[state.current].answer = e.target.value; save(); renderHistory(compute()); });
+  $('note').addEventListener('input', (e) => { record(`第${state.current + 1}問の備考`, `note:${state.current}`); state.questions[state.current].note = e.target.value; save(); renderHistory(compute()); });
+  // 正解欄・備考欄で Enter → 次の問題へ（次の問題の正解欄にフォーカス）
+  for (const id of ['answer', 'note']) $(id).addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (state.current < NQ - 1) { go(state.current + 1); $('answer').focus(); } }
   });
   $('prev').onclick = () => go(state.current - 1);
   $('next').onclick = () => go(state.current + 1);
   $('advance').onclick = () => go(state.current + 1);
-  $('clearResult').onclick = () => { state.questions[state.current].result = null; save(); render(false); };
+  $('clearResult').onclick = () => {
+    if (!state.questions[state.current].result) return;
+    record(`第${state.current + 1}問の結果を消す`);
+    state.questions[state.current].result = null; save(); render(false); };
   $('insertQ').onclick = () => {
     if (isRecorded(state.questions[NQ - 1])) { toast(`第${NQ}問に記録があるため挿入できません`); return; }
+    record(`第${state.current + 1}問に挿入`);
     state.questions.splice(state.current, 0, emptyQ());
     state.questions.length = NQ;
     save(); render();
   };
   $('deleteQ').onclick = () => {
     if (isRecorded(state.questions[state.current]) && !confirm(`第${state.current + 1}問を削除して、以降の問題を詰めますか？`)) return;
+    record(`第${state.current + 1}問を削除`);
     state.questions.splice(state.current, 1);
     state.questions.push(emptyQ());
     save(); render();
@@ -503,16 +529,17 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     const last = lastRecorded();
     if (last < 0) { toast('まだ記録がありません'); return; }
     if (!confirm(`第${last + 1}問までで試合を終了しますか？\n（あとから「記録を修正する」で再開できます）`)) return;
+    record('試合終了');
     state.finished = true;
     state.current = last;
     archiveCurrent();
     save(); render();
     toast('履歴に保存しました');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    mainEl.scrollTo({ top: 0, behavior: 'smooth' });
   };
   $('hist').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-i]');
-    if (tr) { state.finished = false; go(+tr.dataset.i); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (tr) { if (state.finished) record('記録を修正する'); state.finished = false; go(+tr.dataset.i); mainEl.scrollTo({ top: 0, behavior: 'smooth' }); }
   });
 
   // ---------- team setup ----------
@@ -532,6 +559,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   }
   $('setupBody').addEventListener('input', (e) => {
     const el = e.target, t = +el.dataset.t;
+    record('チーム設定の変更', `setup:${el.dataset.f || ''}:${t}:${el.dataset.s}:${el.dataset.m}`);
     if (el.dataset.f === 'setter') { state.setter = el.value; save(); return; }
     if (el.dataset.f === 'name') state.teams[t].name = el.value;
     else state.teams[t].slots[+el.dataset.s][+el.dataset.m] = el.value;
@@ -540,6 +568,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   });
   $('clearOpp').onclick = () => {
     if (!confirm('相手チームの名前とメンバーを空にしますか？')) return;
+    record('相手チームを空にする');
     state.teams[1] = emptyTeam('相手チーム');
     save(); renderSetup();
   };
@@ -551,8 +580,11 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   $('btnNew').onclick = () => {
     if (lastRecorded() >= 0 && !confirm('現在の試合を履歴に保存して、新しい試合を始めますか？')) return;
     writeJSON(LAST_MY, state.teams[0]);
+    record('新しい試合');
     archiveCurrent();
+    const opp = JSON.parse(JSON.stringify(state.teams[1])); // 相手チームは前の試合の内容を引き継ぐ
     state = newState();
+    state.teams[1] = opp;
     save(); render(); openSetup();
   };
 
@@ -607,17 +639,19 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       openExport(m);
     } else if (b.dataset.act === 'del') {
       if (!confirm('この試合の記録を履歴から完全に削除しますか？')) return;
+      record('履歴から試合を削除');
       a.splice(idx, 1); writeJSON(ARCHIVE, a);
       if (state.archiveId === id) { delete state.archiveId; save(); }
       renderArchive();
     } else if (b.dataset.act === 'open') {
       if (state.archiveId === id) { $('archiveDlg').close(); return; }
       if (lastRecorded() >= 0 && !confirm('現在の試合を履歴に保存して、この試合を開きますか？')) return;
+      record('過去の試合を開く');
       archiveCurrent();
       state = m;
       state.archiveId = id;
       save(); $('archiveDlg').close(); render();
-      window.scrollTo({ top: 0 });
+      mainEl.scrollTo({ top: 0 });
     }
   });
   $('btnArchive').onclick = () => { renderArchive(); $('archiveDlg').showModal(); };
@@ -722,6 +756,56 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     if (ok) toast('コピーしました', true);
     else toast('コピーできませんでした。テキストを手動で選択してコピーしてください');
   };
+
+  // ---------- undo / redo ----------
+  // 操作の直前に、試合の状態・履歴・自チーム設定をまるごと保存しておき、戻すときに復元する
+  const undoStack = [], redoStack = [];
+  const UNDO_MAX = 200, COALESCE_MS = 3000;
+  let coalesceKey = null, coalesceAt = 0;
+  const snapshot = (label) => ({ label, state: JSON.stringify(state),
+    archive: localStorage.getItem(ARCHIVE), lastMy: localStorage.getItem(LAST_MY) });
+  // key を渡すと、同じ欄への連続入力（間が COALESCE_MS 未満）は1回の操作としてまとめる
+  function record(label, key = null) {
+    const now = Date.now();
+    const same = key && key === coalesceKey && now - coalesceAt < COALESCE_MS;
+    coalesceKey = key; coalesceAt = now;
+    if (same) return;
+    undoStack.push(snapshot(label));
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    redoStack.length = 0;
+    updateUndoButtons();
+  }
+  const setRaw = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* ignore */ } };
+  function restore(from, to, verb) {
+    const snap = from.pop();
+    if (!snap) { toast(`${verb}操作はありません`); return; }
+    to.push(snapshot(snap.label));
+    state = normalizeState(JSON.parse(snap.state)) || newState();
+    setRaw(ARCHIVE, snap.archive); setRaw(LAST_MY, snap.lastMy);
+    writeJSON(KEY, state);
+    coalesceKey = null;
+    render();
+    if ($('setupDlg').open) renderSetup();
+    if ($('archiveDlg').open) renderArchive();
+    updateUndoButtons();
+    toast(`${verb}：${snap.label}`);
+  }
+  const undo = () => restore(undoStack, redoStack, '元に戻しました');
+  const redo = () => restore(redoStack, undoStack, 'やり直しました');
+  function updateUndoButtons() {
+    $('btnUndo').disabled = !undoStack.length;
+    $('btnRedo').disabled = !redoStack.length;
+    $('btnUndo').title = undoStack.length ? `元に戻す：${undoStack[undoStack.length - 1].label}（Ctrl+Z / ⌘Z）` : '元に戻す';
+    $('btnRedo').title = redoStack.length ? `やり直す：${redoStack[redoStack.length - 1].label}（Ctrl+Shift+Z / ⌘⇧Z）` : 'やり直す';
+  }
+  $('btnUndo').onclick = undo;
+  $('btnRedo').onclick = redo;
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((k === 'z' && e.shiftKey) || (k === 'y' && !e.metaKey)) { e.preventDefault(); redo(); }
+  });
 
   // ---------- misc ----------
   let toastTimer;
