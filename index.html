@@ -502,7 +502,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   $('note').addEventListener('input', (e) => { record(`第${state.current + 1}問の備考`, `note:${state.current}`); state.questions[state.current].note = e.target.value; save(); renderHistory(compute()); });
   // 正解欄・備考欄で Enter → 次の問題へ（次の問題の正解欄にフォーカス）
   for (const id of ['answer', 'note']) $(id).addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (state.current < NQ - 1) { go(state.current + 1); $('answer').focus(); } }
+    // Safari は変換確定の Enter を compositionend 後に isComposing=false で送るため keyCode 229 も除外
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (state.current < NQ - 1) { go(state.current + 1); $('answer').focus(); } }
   });
   $('prev').onclick = () => go(state.current - 1);
   $('next').onclick = () => go(state.current + 1);
